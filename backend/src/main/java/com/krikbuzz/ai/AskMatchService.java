@@ -4,6 +4,7 @@ package com.krikbuzz.ai;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,10 +23,10 @@ public class AskMatchService {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
 
-    @Value("${app.gemini.api-key}")
+    @Value("${app.gemini.api-key:}")
     private String apiKey;
 
-    @Value("${app.gemini.model}")
+    @Value("${app.gemini.model:gemini-2.5-flash}")
     private String model;
 
     public AskMatchService(
@@ -42,11 +43,6 @@ public class AskMatchService {
 
     public String ask(String matchId, String question) {
 
-        if (apiKey == null || apiKey.isBlank()) {
-            return "AI service is currently unavailable.";
-        }
-
-        // Read actual match deliveries from PostgreSQL.
         List<Ball> allBalls =
                 ballRepository.findByMatchIdOrderBySeqAsc(matchId);
 
@@ -70,18 +66,41 @@ public class AskMatchService {
         Map<String, Object> secondInnings =
                 calculateInnings(currentCycleBalls, 2);
 
+        Map<String, Object> currentScore =
+                currentInnings == 1 ? firstInnings : secondInnings;
+
+        String battingTeam =
+                currentInnings == 1 ? "India" : "Australia";
+
+        // Answer score questions directly from PostgreSQL.
+        String lowerQuestion = question.toLowerCase(Locale.ROOT);
+
+        if (lowerQuestion.contains("score")
+                || lowerQuestion.contains("run rate")
+                || lowerQuestion.contains("wicket")
+                || lowerQuestion.contains("overs")
+                || lowerQuestion.contains("how many runs")
+                || lowerQuestion.contains("how many run")) {
+
+            return battingTeam + " are "
+                    + currentScore.get("runs") + "/"
+                    + currentScore.get("wickets")
+                    + " in " + currentScore.get("overs")
+                    + " overs. Run rate: "
+                    + currentScore.get("runRate") + ".";
+        }
+
+        // Prepare factual context for Gemini.
         Map<String, Object> matchFacts = new HashMap<>();
 
         matchFacts.put("match", "India vs Australia");
         matchFacts.put("matchCycle", currentCycle);
         matchFacts.put("currentInnings", currentInnings);
-        matchFacts.put("currentBattingTeam",
-                currentInnings == 1 ? "India" : "Australia");
+        matchFacts.put("currentBattingTeam", battingTeam);
         matchFacts.put("firstInnings", firstInnings);
         matchFacts.put("secondInnings", secondInnings);
         matchFacts.put("lastSequenceNumber", lastBall.getSeq());
 
-        // Include recent deliveries as additional factual context.
         List<Map<String, Object>> recentBalls = new ArrayList<>();
 
         int start = Math.max(0, currentCycleBalls.size() - 12);
@@ -103,14 +122,16 @@ public class AskMatchService {
 
         matchFacts.put("recentDeliveries", recentBalls);
 
+        // If Gemini quota is exhausted, return actual match facts.
+        if (apiKey == null || apiKey.isBlank()) {
+            return buildFallbackAnswer(currentScore, battingTeam);
+        }
+
         String prompt =
                 "You are Ask Krik, a cricket match assistant. "
-                + "Answer the user's question using ONLY the match facts "
-                + "provided below. "
-                + "Never invent player names, statistics, events or results. "
-                + "Do not assume information that is not present. "
-                + "If the requested information is unavailable, clearly "
-                + "say that the available match data does not contain it. "
+                + "Answer using ONLY the match facts below. "
+                + "Never invent player names, statistics or events. "
+                + "If information is unavailable, say so. "
                 + "Keep the answer simple and concise.\n\n"
                 + "MATCH FACTS:\n"
                 + matchFacts
@@ -141,7 +162,7 @@ public class AskMatchService {
                     .body(JsonNode.class);
 
             if (response == null) {
-                return "I couldn't generate an answer right now.";
+                return buildFallbackAnswer(currentScore, battingTeam);
             }
 
             JsonNode textNode = response
@@ -153,7 +174,7 @@ public class AskMatchService {
                     .path("text");
 
             if (textNode.isMissingNode() || textNode.isNull()) {
-                return "I couldn't find an answer in the available match data.";
+                return buildFallbackAnswer(currentScore, battingTeam);
             }
 
             return textNode.asText().trim();
@@ -164,8 +185,21 @@ public class AskMatchService {
                     "Ask Krik error: " + e.getMessage()
             );
 
-            return "Ask Krik is temporarily unavailable. Please try again.";
+            return buildFallbackAnswer(currentScore, battingTeam);
         }
+    }
+
+    private String buildFallbackAnswer(
+            Map<String, Object> score,
+            String battingTeam) {
+
+        return battingTeam + " are "
+                + score.get("runs") + "/"
+                + score.get("wickets")
+                + " in " + score.get("overs")
+                + " overs. Run rate: "
+                + score.get("runRate")
+                + ". Detailed AI answers are temporarily unavailable.";
     }
 
     private Map<String, Object> calculateInnings(
