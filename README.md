@@ -1,52 +1,86 @@
-# Krikbuzz Live
 
-A real-time cricket match centre with live ball events, fan predictions, chat and grounded AI features.
+# Krikbuzz Live — Beyond the Score
 
-## Stack
-- Frontend: React + Vite
-- Backend: Java 21, Spring Boot 3, Spring Security, Spring Data JPA
+A real-time cricket match centre with live ball-by-ball updates, predictions, leaderboard, fan chat and AI-powered features.
+
+## Live Application
+
+- Frontend: https://krikbuzz-lively-frontend.onrender.com
+- Backend: https://krikbuzz-live-wa7y.onrender.com
+- Health: https://krikbuzz-live-wa7y.onrender.com/api/health
+
+## Technology Stack
+
+- Frontend: React, Vite
+- Backend: Java 21, Spring Boot
 - Database: PostgreSQL
-- Realtime/cache: WebSocket + Redis (Phase 2)
-- AI: Gemini (Phase 4)
+- Authentication: Spring Security, JWT
+- Realtime: WebSocket
+- AI: Google Gemini API
+- Deployment: Render
 
-## Current feature status
+## Features and Implementation Status
+
 | Feature | Status |
 |---|---|
-| Health endpoint | Implemented |
-| Signup/login with JWT | Implemented |
-| Fan/admin roles | Implemented; admin bootstrap configured by environment |
-| Match listing | Initial demo match endpoint implemented |
-| Ball simulator and WebSocket replay | Planned for Day 2 |
-| Predictions and leaderboard | Planned for Day 3 |
-| Realtime chat and moderation | Planned for Day 3/4 |
-| AI commentary and Ask Krik | Planned for Day 4 |
-| Redis multi-instance fan-out | Planned for Day 5 |
+| Fan signup and login | Implemented |
+| Admin and fan roles | Implemented |
+| Live demo match | Implemented |
+| Ball simulator | Implemented |
+| Persistent ball-by-ball history | Implemented |
+| WebSocket live updates and replay | Implemented |
+| Live scoreboard | Implemented |
+| Over predictions | Implemented |
+| Prediction scoring and leaderboard | Implemented |
+| Fan chat | Implemented |
+| Chat rate limiting | Implemented |
+| AI chat moderation | Implemented with local fallback |
+| AI ball commentary | Integrated with fallback |
+| Ask Krik | Implemented with database score fallback |
+| Redis multi-instance fan-out | Not implemented |
 
-## Prerequisites
+## Local Setup
+
+### Prerequisites
+
 - Java 21+
 - Maven 3.9+
 - Node.js 20+
-- Docker Desktop (for PostgreSQL)
+- PostgreSQL
 
-## Run locally
+### 1. Clone the repository
 
-1. Copy `.env.example` to `.env` and update values. Docker Compose reads the root `.env`; Spring Boot does not automatically load a plain `.env` file, so export the backend variables in your terminal or configure them in your IDE run configuration.
-2. Start PostgreSQL:
+```bash
+git clone https://github.com/ABHINAYA472/krikbuzz-live.git
+cd krikbuzz-live
+```
+
+### 2. Configure environment
+
+Copy `.env.example` to `.env` and configure the required values.
+
+Never commit `.env` or real credentials.
+
+Spring Boot does not automatically load a plain `.env` file. Export the required variables in your terminal or configure them in your IDE.
+
+### 3. Start PostgreSQL
 
 ```bash
 docker compose up -d postgres
 ```
 
-3. Start backend:
+### 4. Start the backend
 
 ```bash
 cd backend
 mvn spring-boot:run
 ```
 
-Backend default: `http://localhost:8080`
+Backend default: http://localhost:8080
 
-4. Start frontend in another terminal:
+### 5. Start the frontend
+
+Open another terminal:
 
 ```bash
 cd frontend
@@ -54,41 +88,87 @@ npm install
 npm run dev
 ```
 
-Frontend default: `http://localhost:5173`
+Frontend default: http://localhost:5173
 
-## Environment
-The backend reads environment variables. See `.env.example`. Do not commit `.env`, API keys, JWT secrets, or real passwords.
+## API Endpoints
 
-## API contract implemented so far
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Health check |
+| POST | `/api/auth/signup` | Fan registration |
+| POST | `/api/auth/login` | Login |
+| GET | `/api/matches` | Match listing |
+| GET | `/api/matches/{id}/balls?since={seq}` | Ball history and replay |
+| POST | `/api/matches/{id}/predictions` | Submit prediction |
+| GET | `/api/matches/{id}/leaderboard` | Prediction leaderboard |
+| POST | `/api/matches/{id}/chat` | Send chat message |
+| GET | `/api/matches/{id}/chat` | Retrieve chat messages |
+| POST | `/api/matches/{id}/ask` | Ask Krik |
 
-- `GET /api/health` -> `{ "status": "ok" }`
-- `POST /api/auth/signup` with `{ "email", "password", "name" }`
-- `POST /api/auth/login` with `{ "email", "password" }`
-- `GET /api/matches`
+### WebSocket
 
-Authentication responses return `{ "token": "...", "user": {...} }`. Protected routes use `Authorization: Bearer <token>`.
-
-## Test log
-Day 1 scaffold created. Automated tests should be run locally with:
-
-```bash
-cd backend && mvn test
+```text
+/ws?matchId=<id>&since=<seq>
 ```
 
-Record actual command output and date here after running tests. Do not claim tests passed until they have been executed.
+Ball events use increasing sequence numbers. Reconnection uses the last received sequence to retrieve missed events.
 
-## Test logins
-No shared test password is committed. Create a fan account through signup. Configure both `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the backend environment (password must be at least 12 characters); the backend creates that admin account on startup if it does not already exist. Never use the example credentials in production.
+Authenticated requests use:
 
-## AI usage log
-- AI assistance is used for implementation planning, code drafting and documentation.
-- Planned runtime AI: Gemini for ball commentary, Ask Krik answers and chat moderation.
-- Match score, ball sequence, prediction scoring and statistical answers must remain deterministic backend/database logic. AI must not invent or authoritatively change match facts.
+```text
+Authorization: Bearer <token>
+```
 
-## Submission checklist
-- [ ] Public repository with meaningful commits over the development period
-- [ ] Secret scan of current files and Git history
-- [ ] Live URL tested in an incognito window
-- [ ] All required endpoints and WebSocket contract verified
-- [ ] `ARCHITECTURE.md` updated with final diagram, data model and trade-offs
-- [ ] README feature status and real test log updated
+## Security
+
+- Passwords are stored as BCrypt hashes.
+- JWT authentication protects secured endpoints.
+- FAN and ADMIN roles are enforced on the backend.
+- New signups receive the FAN role.
+- Admin account creation uses environment configuration.
+- Secrets are excluded from Git using `.gitignore`.
+
+## AI Features
+
+- Gemini integration for ball commentary, Ask Krik and chat moderation.
+- Match scores and prediction calculations use stored backend data.
+- Ask Krik uses database-derived score information when Gemini is unavailable.
+- Chat moderation has a local fallback when Gemini quota is exhausted.
+- The local fallback is basic pattern-based moderation and is not equivalent to full AI moderation.
+
+## Testing and Verification
+
+Verified during development:
+
+- Backend `mvn clean compile` — BUILD SUCCESS.
+- Backend `mvn clean test` — BUILD SUCCESS.
+- Frontend `npm run build` — successful production build.
+- Live backend health endpoint — HTTP success.
+- Live match listing and ball history — verified.
+- Fan signup and login — verified.
+- Admin and fan role restrictions — verified.
+- Chat rate limiting and HTTP 422 moderation test — verified.
+- Ask Krik score response matched the live scoreboard.
+
+## Test Accounts
+
+- Fan: create an account through the Sign Up page.
+- Admin: configured using `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+- No real passwords or API keys are included in this repository.
+
+## AI Usage Log
+
+ChatGPT was used for implementation planning, code assistance, debugging, testing guidance and documentation.
+
+Gemini API is integrated into the application for AI-assisted features. Database-backed match facts remain the source of truth.
+
+## Known Limitations
+
+- Gemini free-tier quota can be exhausted.
+- Local moderation fallback checks a limited set of patterns.
+- Redis-based multi-instance WebSocket fan-out is not implemented.
+- The application currently uses a demo match simulator.
+
+## Repository
+
+https://github.com/ABHINAYA472/krikbuzz-live
