@@ -8,7 +8,9 @@ import java.util.Map;
 import com.krikbuzz.ai.AskMatchService;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/matches")
@@ -16,13 +18,16 @@ public class MatchController {
 
     private final BallRepository ballRepository;
     private final AskMatchService askMatchService;
+    private final BallSimulatorService ballSimulatorService;
 
     public MatchController(
             BallRepository ballRepository,
-            AskMatchService askMatchService) {
+            AskMatchService askMatchService,
+            BallSimulatorService ballSimulatorService) {
 
         this.ballRepository = ballRepository;
         this.askMatchService = askMatchService;
+        this.ballSimulatorService = ballSimulatorService;
     }
 
     @GetMapping
@@ -40,14 +45,13 @@ public class MatchController {
 
     @GetMapping("/{id}/balls")
     public Map<String, Object> getBalls(
-        @PathVariable String id,
-        @RequestParam(defaultValue = "0") long since
-    ) {
+            @PathVariable String id,
+            @RequestParam(defaultValue = "0") long since) {
 
         List<Ball> balls =
-            ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(
-                id, since
-            );
+                ballRepository.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(
+                        id, since
+                );
 
         return Map.of("balls", balls);
     }
@@ -56,7 +60,7 @@ public class MatchController {
     public Map<String, Object> getScore(@PathVariable String id) {
 
         List<Ball> allBalls =
-            ballRepository.findByMatchIdOrderBySeqAsc(id);
+                ballRepository.findByMatchIdOrderBySeqAsc(id);
 
         int currentCycle = 1;
         int currentInnings = 1;
@@ -72,18 +76,18 @@ public class MatchController {
         }
 
         List<Ball> currentCycleBalls =
-            ballRepository.findByMatchIdAndMatchCycleOrderBySeqAsc(
-                id, currentCycle
-            );
+                ballRepository.findByMatchIdAndMatchCycleOrderBySeqAsc(
+                        id, currentCycle
+                );
 
         Map<String, Object> firstInnings =
-            calculateInnings(currentCycleBalls, 1);
+                calculateInnings(currentCycleBalls, 1);
 
         Map<String, Object> secondInnings =
-            calculateInnings(currentCycleBalls, 2);
+                calculateInnings(currentCycleBalls, 2);
 
         Map<String, Object> currentScore =
-            currentInnings == 1 ? firstInnings : secondInnings;
+                currentInnings == 1 ? firstInnings : secondInnings;
 
         Map<String, Object> score = new HashMap<>();
 
@@ -93,7 +97,7 @@ public class MatchController {
         score.put("innings", currentInnings);
 
         score.put("team",
-            currentInnings == 1 ? "India" : "Australia");
+                currentInnings == 1 ? "India" : "Australia");
 
         score.put("runs", currentScore.get("runs"));
         score.put("wickets", currentScore.get("wickets"));
@@ -105,6 +109,26 @@ public class MatchController {
         score.put("secondInnings", secondInnings);
 
         return score;
+    }
+
+    // Admin-only manual ball simulation
+    @PostMapping("/{id}/simulate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, String> simulate(@PathVariable String id) {
+
+        if (!"demo".equals(id)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Match not found"
+            );
+        }
+
+        ballSimulatorService.generateBallNow();
+
+        return Map.of(
+                "message",
+                "Ball generated successfully"
+        );
     }
 
     // Ask Krik AI match assistant
@@ -133,8 +157,7 @@ public class MatchController {
     }
 
     private Map<String, Object> calculateInnings(
-        List<Ball> balls, int inningsNumber
-    ) {
+            List<Ball> balls, int inningsNumber) {
 
         int totalRuns = 0;
         int wickets = 0;
@@ -171,7 +194,7 @@ public class MatchController {
         result.put("wickets", wickets);
         result.put("overs", overs + "." + remainingBalls);
         result.put("runRate",
-            Math.round(runRate * 100.0) / 100.0);
+                Math.round(runRate * 100.0) / 100.0);
         result.put("totalBalls", legalBalls);
 
         return result;

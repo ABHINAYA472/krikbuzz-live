@@ -34,9 +34,16 @@ public class BallSimulatorService {
         this.scoringService = scoringService;
     }
 
+    // Automatic simulator: one delivery every 3 seconds.
     @Scheduled(fixedRate = 3000)
     @Transactional
     public void generateBall() {
+        generateBallNow();
+    }
+
+    // Can also be called manually by the admin API.
+    @Transactional
+    public void generateBallNow() {
 
         String matchId = "demo";
 
@@ -108,17 +115,14 @@ public class BallSimulatorService {
             }
         }
 
-        // Determine whether the next delivery is a free hit.
         boolean freeHit = lastDeliveryInInnings != null
                 && "NB".equalsIgnoreCase(
                         lastDeliveryInInnings.getExtraType()
                 );
 
-        // Calculate over and legal-ball position.
         int overNumber = (legalBalls / 6) + 1;
         int ballInOver = (legalBalls % 6) + 1;
 
-        // Generate an occasional no-ball.
         boolean noBall = random.nextInt(30) == 0;
 
         int[] possibleRuns = {0, 1, 2, 3, 4, 6};
@@ -128,10 +132,8 @@ public class BallSimulatorService {
                 : possibleRuns[random.nextInt(possibleRuns.length)];
 
         int extras = noBall ? 1 : 0;
-
         int totalRuns = runsBat + extras;
 
-        // A randomly generated wicket cannot occur on a free hit.
         boolean wicket = !freeHit
                 && random.nextInt(12) == 0;
 
@@ -156,13 +158,10 @@ public class BallSimulatorService {
 
         Ball savedBall = ballRepository.saveAndFlush(ball);
 
-        // Broadcast the delivery.
         webSocketHandler.broadcast(savedBall);
 
-        // Generate AI commentary asynchronously.
         commentaryService.generateCommentary(savedBall);
 
-        // Score only after six legal deliveries.
         if (ballInOver == 6 && !noBall) {
 
             scoringService.scoreCompletedOver(

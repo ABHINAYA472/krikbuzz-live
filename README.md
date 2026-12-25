@@ -104,6 +104,7 @@ Frontend default: http://localhost:5173
 | POST | `/api/matches/{id}/chat` | Send chat message |
 | GET | `/api/matches/{id}/chat` | Retrieve chat messages |
 | POST | `/api/matches/{id}/ask` | Ask Krik |
+|POST | `/api/matches/:id/simulate` | Admin-only manual ball simulation
 
 ### WebSocket
 
