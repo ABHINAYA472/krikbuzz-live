@@ -3,10 +3,13 @@ package com.krikbuzz.chat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 @Service
 public class ChatModerationService {
@@ -19,6 +22,31 @@ public class ChatModerationService {
 
     private final RestClient restClient;
 
+    // Stop repeatedly calling Gemini after its quota is exhausted.
+    private final AtomicBoolean geminiUnavailable =
+            new AtomicBoolean(false);
+
+    // Basic fallback checks for clearly abusive messages.
+    private static final List<Pattern> UNSAFE_PATTERNS = List.of(
+            Pattern.compile(
+                    "\\b(i will kill you|i am going to kill you|kill you|"
+                    + "you deserve to die|go die|rape you|"
+                    + "i will hurt you|i will attack you)\\b",
+                    Pattern.CASE_INSENSITIVE
+            ),
+            Pattern.compile(
+                    "\\b(you are an idiot|you are stupid|"
+                    + "you are a moron|you are worthless|"
+                    + "you are disgusting)\\b",
+                    Pattern.CASE_INSENSITIVE
+            ),
+            Pattern.compile(
+                    "\\b(go back to your country|"
+                    + "people like you should die)\\b",
+                    Pattern.CASE_INSENSITIVE
+            )
+    );
+
     public ChatModerationService() {
         this.restClient = RestClient.builder()
                 .baseUrl("https://generativelanguage.googleapis.com")
@@ -27,9 +55,16 @@ public class ChatModerationService {
 
     public boolean isSafe(String message) {
 
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException(
-                    "AI moderation is not configured");
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+
+        // Use local moderation after Gemini quota exhaustion.
+        if (geminiUnavailable.get()
+                || apiKey == null
+                || apiKey.isBlank()) {
+
+            return localModeration(message);
         }
 
         String prompt =
@@ -61,8 +96,11 @@ public class ChatModerationService {
             );
 
             Map<?, ?> response = restClient.post()
-                    .uri("/v1beta/models/" + model
-                            + ":generateContent?key=" + apiKey)
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/v1beta/models/" + model
+                                    + ":generateContent")
+                            .queryParam("key", apiKey)
+                            .build())
                     .body(request)
                     .retrieve()
                     .body(Map.class);
@@ -85,6 +123,11 @@ public class ChatModerationService {
 
             Map<?, ?> content =
                     (Map<?, ?>) candidate.get("content");
+
+            if (content == null) {
+                throw new IllegalStateException(
+                        "Moderation content unavailable");
+            }
 
             List<?> parts =
                     (List<?>) content.get("parts");
@@ -110,15 +153,43 @@ public class ChatModerationService {
             throw new IllegalStateException(
                     "Invalid moderation result");
 
+        } catch (RestClientResponseException exception) {
+
+            if (exception.getStatusCode().value() == 429) {
+                geminiUnavailable.set(true);
+                System.err.println(
+                        "Gemini moderation quota exhausted. "
+                        + "Switching to local moderation.");
+            } else {
+                System.err.println(
+                        "Gemini moderation HTTP error: "
+                        + exception.getStatusCode());
+            }
+
+            return localModeration(message);
+
         } catch (Exception exception) {
 
             System.err.println(
                     "Chat moderation error: "
                     + exception.getMessage());
 
-            throw new IllegalStateException(
-                    "Chat moderation temporarily unavailable",
-                    exception);
+            return localModeration(message);
         }
+    }
+
+    private boolean localModeration(String message) {
+
+        String normalized = message.toLowerCase().trim();
+
+        for (Pattern pattern : UNSAFE_PATTERNS) {
+            if (pattern.matcher(normalized).find()) {
+                System.out.println(
+                        "Local moderation blocked an abusive message.");
+                return false;
+            }
+        }
+
+        return true;
     }
 }
