@@ -112,7 +112,7 @@ export default function App() {
     ])
       .then(([h, m]) => {
         setHealth(h.status);
-        setMatches(m);
+       setMatches(Array.isArray(m) ? m : (m.matches || []));
       })
       .catch(e => {
         setHealth('offline');
