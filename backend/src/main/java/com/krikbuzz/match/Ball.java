@@ -26,16 +26,20 @@ public class Ball {
     private int matchCycle = 1;
 
     private int innings;
-
     private int overNumber;
-
     private int ballInOver;
 
     private int runs;
 
+    private int runsBat;
+
+    private int extras;
+
     private boolean wicket;
 
     private boolean legalDelivery;
+
+    private boolean freeHit;
 
     private String extraType;
 
@@ -104,6 +108,22 @@ public class Ball {
         this.runs = runs;
     }
 
+    public int getRunsBat() {
+        return runsBat;
+    }
+
+    public void setRunsBat(int runsBat) {
+        this.runsBat = runsBat;
+    }
+
+    public int getExtras() {
+        return extras;
+    }
+
+    public void setExtras(int extras) {
+        this.extras = extras;
+    }
+
     public boolean isWicket() {
         return wicket;
     }
@@ -118,6 +138,14 @@ public class Ball {
 
     public void setLegalDelivery(boolean legalDelivery) {
         this.legalDelivery = legalDelivery;
+    }
+
+    public boolean isFreeHit() {
+        return freeHit;
+    }
+
+    public void setFreeHit(boolean freeHit) {
+        this.freeHit = freeHit;
     }
 
     public String getExtraType() {

@@ -60,6 +60,8 @@ public class BallSimulatorService {
         int legalBalls = 0;
         int wickets = 0;
 
+        Ball lastDeliveryInInnings = null;
+
         for (Ball ball : balls) {
 
             if (ball.getInnings() == innings) {
@@ -71,13 +73,14 @@ public class BallSimulatorService {
                 if (ball.isWicket()) {
                     wickets++;
                 }
+
+                lastDeliveryInInnings = ball;
             }
         }
 
         // Check whether the current innings has ended.
         if (legalBalls >= 120 || wickets >= 10) {
 
-            // Score any unfinished over.
             scoringService.scoreInningsEnd(
                     matchId, cycle, innings
             );
@@ -85,41 +88,52 @@ public class BallSimulatorService {
             if (innings == 1) {
 
                 innings = 2;
-
-                // Reset counters for the second innings.
                 legalBalls = 0;
                 wickets = 0;
+                lastDeliveryInInnings = null;
 
                 System.out.println("FIRST INNINGS COMPLETED!");
                 System.out.println("SECOND INNINGS STARTED!");
 
             } else {
 
-                // Both innings are completed.
                 cycle++;
                 innings = 1;
-
-                // Reset counters for the next match cycle.
                 legalBalls = 0;
                 wickets = 0;
+                lastDeliveryInInnings = null;
 
                 System.out.println("BOTH INNINGS COMPLETED!");
                 System.out.println("STARTING MATCH CYCLE " + cycle);
             }
         }
 
-        // Calculate the correct over and ball number.
+        // Determine whether the next delivery is a free hit.
+        boolean freeHit = lastDeliveryInInnings != null
+                && "NB".equalsIgnoreCase(
+                        lastDeliveryInInnings.getExtraType()
+                );
+
+        // Calculate over and legal-ball position.
         int overNumber = (legalBalls / 6) + 1;
         int ballInOver = (legalBalls % 6) + 1;
 
+        // Generate an occasional no-ball.
+        boolean noBall = random.nextInt(30) == 0;
+
         int[] possibleRuns = {0, 1, 2, 3, 4, 6};
 
-        int runs = possibleRuns[
-                random.nextInt(possibleRuns.length)
-        ];
+        int runsBat = noBall
+                ? 0
+                : possibleRuns[random.nextInt(possibleRuns.length)];
 
-        boolean wicket =
-                wickets < 10 && random.nextInt(12) == 0;
+        int extras = noBall ? 1 : 0;
+
+        int totalRuns = runsBat + extras;
+
+        // A randomly generated wicket cannot occur on a free hit.
+        boolean wicket = !freeHit
+                && random.nextInt(12) == 0;
 
         Ball ball = new Ball();
 
@@ -129,10 +143,16 @@ public class BallSimulatorService {
         ball.setInnings(innings);
         ball.setOverNumber(overNumber);
         ball.setBallInOver(ballInOver);
-        ball.setRuns(runs);
+
+        ball.setRuns(totalRuns);
+        ball.setRunsBat(runsBat);
+        ball.setExtras(extras);
+
         ball.setWicket(wicket);
-        ball.setLegalDelivery(true);
-        ball.setExtraType("NONE");
+        ball.setLegalDelivery(!noBall);
+        ball.setFreeHit(freeHit);
+
+        ball.setExtraType(noBall ? "NB" : "NONE");
 
         Ball savedBall = ballRepository.saveAndFlush(ball);
 
@@ -142,8 +162,8 @@ public class BallSimulatorService {
         // Generate AI commentary asynchronously.
         commentaryService.generateCommentary(savedBall);
 
-        // Score predictions after every completed over.
-        if (ballInOver == 6) {
+        // Score only after six legal deliveries.
+        if (ballInOver == 6 && !noBall) {
 
             scoringService.scoreCompletedOver(
                     matchId,
@@ -158,7 +178,9 @@ public class BallSimulatorService {
                         + " | Innings " + innings
                         + " | Ball " + savedBall.getSeq()
                         + " | Over " + overNumber + "." + ballInOver
-                        + " | Runs: " + runs
+                        + " | Runs: " + totalRuns
+                        + (noBall ? " | NO BALL!" : "")
+                        + (freeHit ? " | FREE HIT" : "")
                         + (wicket ? " | WICKET!" : "")
         );
     }

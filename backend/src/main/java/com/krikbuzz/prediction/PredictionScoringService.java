@@ -45,21 +45,28 @@ public class PredictionScoringService {
                 );
 
         int lastOver = 0;
-        int ballsInLastOver = 0;
+        int legalBallsInLastOver = 0;
 
         for (Ball ball : balls) {
-            if (ball.getInnings() == innings) {
-                if (ball.getOverNumber() > lastOver) {
-                    lastOver = ball.getOverNumber();
-                    ballsInLastOver = 1;
-                } else if (ball.getOverNumber() == lastOver) {
-                    ballsInLastOver++;
-                }
+
+            if (ball.getInnings() != innings) {
+                continue;
+            }
+
+            if (ball.getOverNumber() > lastOver) {
+                lastOver = ball.getOverNumber();
+                legalBallsInLastOver = 0;
+            }
+
+            if (ball.getOverNumber() == lastOver
+                    && ball.isLegalDelivery()) {
+
+                legalBallsInLastOver++;
             }
         }
 
-        // Score an unfinished over when the innings ends.
-        if (lastOver > 0 && ballsInLastOver < 6) {
+        // Score an unfinished over using legal deliveries only.
+        if (lastOver > 0 && legalBallsInLastOver < 6) {
             scoreOver(matchId, cycle, innings, lastOver);
         }
     }
@@ -78,8 +85,11 @@ public class PredictionScoringService {
         int actualRuns = 0;
 
         for (Ball ball : balls) {
+
             if (ball.getInnings() == innings
                     && ball.getOverNumber() == overNumber) {
+
+                // Includes batter runs and extras.
                 actualRuns += ball.getRuns();
             }
         }
@@ -136,6 +146,7 @@ public class PredictionScoringService {
     }
 
     private int getBucketIndex(String bucket) {
+
         if ("0-5".equals(bucket)) {
             return 0;
         }
